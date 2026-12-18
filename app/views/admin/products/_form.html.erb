@@ -1,28 +1,81 @@
-<%= form_with model: [:admin, @product] do |f| %>
+<%= form_with model: [:admin, @product], html: { id: "pform" } do |f| %>
 <% if @product.errors.any? %><div class="err"><%= @product.errors.full_messages.join("، ") %></div><% end %>
+<%= hidden_field_tag :from_scan, 1 if params[:from_scan].present? %>
+<%= hidden_field_tag :add_variation, 1 if params[:add_variation].present? %>
 <div class="card">
-<label>اسم المنتج</label><%= f.text_field :name, required: true %>
+<label>اسم المنتج</label><%= f.text_field :name, required: true, autofocus: params[:code].present? || params[:add_variation].present? %>
 <div class="grid2"><div><label>القسم</label><%= f.text_field :category, required: true, list: "cats" %>
 <datalist id="cats"><% Product.in_store(current_store).distinct.pluck(:category).each do |c| %><option value="<%= c %>"><% end %></datalist></div>
-<div><label>السعر الأساسي (ج)</label><%= f.number_field :price, step: "0.01", min: 0, required: true %></div></div>
-<label>المخزون (بالقطعة)</label><%= f.number_field :stock, min: 0, required: true %></div>
-<div class="card"><h3 style="margin-top:0">الباركودات (كل باركود له سعره)</h3>
-<p class="muted">مثال: باركود القطعة 10 ج ووحدة 1، وباركود العلبة 55 ج وعدد الوحدات 6. اترك السعر فارغاً لاستخدام السعر الأساسي.</p>
+<div><label>السعر الأساسي <span class="pill">EGP</span></label><%= f.number_field :price, step: "0.01", min: 0, required: true %>
+<p class="muted" style="margin:4px 0 0;font-size:12px"><%= @product.price_set? ? "آخر تحديث للسعر: #{@product.price_set_at.strftime('%Y-%m-%d')}" : "السعر غير محدد بعد" %></p></div></div>
+<p class="muted" style="margin:10px 0 0">المخزون يُسجَّل على كل باركود/حجم على حدة. إجمالي المتاح الآن: <b><%= @product.barcodes.reject(&:marked_for_destruction?).sum { |b| b.stock.to_i } %></b></p></div>
+<div class="card"><h3 style="margin-top:0">الباركودات (كل باركود له سعره ومخزونه)</h3>
+<p class="muted">مثال: باركود القطعة 10 ج ومخزون 40، وباركود العلبة 55 ج ومخزون 6. اترك سعر الباركود فارغاً لاستخدام السعر الأساسي.</p>
 <div id="bcrows">
 <%= f.fields_for :barcodes do |b| %>
-<div class="row bcrow" style="margin-bottom:8px">
+<div class="row bcrow" style="margin-bottom:8px;align-items:flex-start">
 <%= b.text_field :code, placeholder: "الباركود", inputmode: "numeric", class: "ltr", style: "flex:2;min-width:150px" %>
 <%= b.text_field :label, placeholder: "الوصف (قطعة / علبة)", style: "flex:1.3;min-width:110px" %>
 <%= b.number_field :price, placeholder: "السعر", step: "0.01", min: 0, style: "flex:1;min-width:80px" %>
 <%= b.number_field :units, placeholder: "الوحدات", min: 1, style: "flex:.7;min-width:70px" %>
-<label style="margin:0;font-weight:400"><%= b.check_box :_destroy, style: "width:auto" %> حذف</label>
+<%= b.number_field :stock, placeholder: "المخزون", min: 0, style: "flex:.8;min-width:80px" %>
+<div style="flex:1.2;min-width:110px;font-size:12px" class="muted">
+<%= b.object.price_set? ? b.object.price_set_at.strftime("%Y-%m-%d") : "السعر غير محدد" %>
+<% if b.object.stale_price? %><br><span style="color:#8a6d3b">سعر قديم (أكثر من 90 يوماً)</span><% end %>
+</div>
+<label style="margin:0;font-weight:400;flex:.6"><%= b.check_box :_destroy, style: "width:auto" %> حذف</label>
 </div><% end %></div>
-<button type="button" class="btn ghost" id="addbc">+ إضافة باركود</button></div>
+<div class="row">
+<button type="button" class="btn ghost" id="addbc">+ إضافة باركود</button>
+<button type="button" class="btn ghost" id="gencode">توليد كود داخلي</button>
+<span id="glabel" class="muted" style="font-size:13px"></span>
+</div>
+<p class="muted" style="margin:6px 0 0;font-size:12px">الكود الداخلي للسلع التي تُعبَّأ أو تُصنع في المتجر. أي سلعة عليها باركود مطبوع تُمسح ولا يُولَّد لها كود.</p>
+</div>
 <template id="bctpl"><div class="row bcrow" style="margin-bottom:8px">
 <input name="product[barcodes_attributes][NEW][code]" placeholder="الباركود" inputmode="numeric" class="ltr" style="flex:2;min-width:150px">
-<input name="product[barcodes_attributes][NEW][label]" placeholder="الوصف (قطعة / علبة)" style="flex:1.3;min-width:110px">
+<input name="product[barcodes_attributes][NEW][label]" placeholder="الوصف (قطعة / علبة)" value="قطعة" style="flex:1.3;min-width:110px">
 <input name="product[barcodes_attributes][NEW][price]" type="number" step="0.01" min="0" placeholder="السعر" style="flex:1;min-width:80px">
-<input name="product[barcodes_attributes][NEW][units]" type="number" min="1" value="1" style="flex:.7;min-width:70px"></div></template>
-<script>document.getElementById('addbc').onclick=function(){var h=document.getElementById('bctpl').innerHTML.replace(/NEW/g,Date.now());document.getElementById('bcrows').insertAdjacentHTML('beforeend',h)}</script>
+<input name="product[barcodes_attributes][NEW][units]" type="number" min="1" value="1" placeholder="الوحدات" style="flex:.7;min-width:70px">
+<input name="product[barcodes_attributes][NEW][stock]" type="number" min="0" value="0" placeholder="المخزون" style="flex:.8;min-width:80px"></div></template>
 <div class="row"><%= f.submit "حفظ", class: "btn" %> <%= link_to "إلغاء", admin_products_path, class: "btn ghost" %></div>
 <% end %>
+<% if @product.persisted? %>
+<div class="card" id="nextscan">
+<h3 style="margin-top:0">مسح الباركود التالي لنفس المنتج</h3>
+<p class="muted">أي باركود تمسحه هنا يُضاف كحجم جديد لهذا المنتج، لا لمنتج آخر. هذا الوضع يبقى مفتوحاً حتى تضغط "تم".</p>
+<%= form_with url: admin_product_barcodes_path(@product), method: :post, class: "row" do %>
+<%= hidden_field_tag :add_variation, 1 %>
+<input name="barcode[code]" placeholder="الباركود" inputmode="numeric" class="ltr" autocomplete="off" <%= "autofocus" if params[:add_variation].present? %> style="flex:2;min-width:160px">
+<input name="barcode[label]" placeholder="الوصف" value="قطعة" style="flex:1.2;min-width:100px">
+<input name="barcode[price]" type="number" step="0.01" min="0" placeholder="السعر" style="flex:1;min-width:80px">
+<input name="barcode[units]" type="number" min="1" value="1" placeholder="الوحدات" style="flex:.7;min-width:70px">
+<input name="barcode[stock]" type="number" min="0" placeholder="المخزون" style="flex:.8;min-width:80px">
+<button class="btn">إضافة</button>
+<% end %>
+<div class="row" style="margin-top:10px"><%= link_to "تم", admin_scan_path, class: "btn ghost" %></div>
+</div>
+<% end %>
+<script>
+(function(){
+  var add=document.getElementById('addbc');
+  if(add){add.onclick=function(){var t=document.getElementById('bctpl').innerHTML.replace(/NEW/g,Date.now());document.getElementById('bcrows').insertAdjacentHTML('beforeend',t)}}
+  var gen=document.getElementById('gencode');
+  if(gen){gen.onclick=function(){
+    gen.disabled=true;
+    fetch('<%= admin_next_code_path %>',{headers:{Accept:'application/json'}}).then(function(r){return r.json()}).then(function(d){
+      var rows=document.querySelectorAll('#bcrows input[name$="[code]"]'),target=null;
+      for(var i=0;i<rows.length;i++){if(!rows[i].value.trim()){target=rows[i];break}}
+      if(!target){document.getElementById('addbc').click();rows=document.querySelectorAll('#bcrows input[name$="[code]"]');target=rows[rows.length-1]}
+      target.value=d.code;
+      document.getElementById('glabel').innerHTML='كود داخلي: <b class="ltr">'+d.code+'</b> — <a href="'+d.label_url+'" target="_blank" rel="noopener">الملصق</a>';
+    }).catch(function(){document.getElementById('glabel').textContent='تعذر توليد الكود، حاول مرة أخرى.'}).then(function(){gen.disabled=false});
+  }}
+  var form=document.getElementById('pform'),dirty=false;
+  if(form){
+    form.addEventListener('input',function(){dirty=true});
+    form.addEventListener('submit',function(){dirty=false});
+    window.addEventListener('beforeunload',function(e){if(dirty){e.preventDefault();e.returnValue=''}});
+  }
+})();
+</script>

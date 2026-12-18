@@ -6,4 +6,5 @@ gem "roo", "~> 2.10"
 gem "csv"
 gem "sqlite3", ">= 2.1", group: %i[development test]
 gem "pg", "~> 1.5", group: :production
+gem "aws-sdk-s3", require: false
 gem "tzinfo-data", platforms: %i[windows jruby]

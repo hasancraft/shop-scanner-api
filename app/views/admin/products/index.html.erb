@@ -3,7 +3,9 @@
   <form method="get" class="row">
     <input name="q" value="<%= params[:q] %>" placeholder="بحث بالاسم أو الباركود" style="flex:1;min-width:180px">
     <button class="btn ghost">بحث</button>
-    <% if sup %><%= link_to "+ منتج جديد", new_admin_product_path, class: "btn" %><% end %>
+    <%= link_to "مسح باركود", admin_scan_path, class: "btn" %>
+    <%= link_to "المفقودة#{@missing_count.to_i.positive? ? " (#{@missing_count})" : ""}", admin_missing_path, class: "btn ghost" %>
+    <% if sup %><%= link_to "+ منتج جديد", new_admin_product_path, class: "btn ghost" %><% end %>
   </form>
 </div>
 <% if sup %>
@@ -22,10 +24,10 @@
 <div class="card" style="overflow-x:auto"><table>
 <tr><th>المنتج</th><th>القسم</th><th>السعر</th><th>المخزون</th><th>الباركودات</th><% if sup %><th></th><% end %></tr>
 <% @products.each do |p| %>
-<tr><td><b><%= p.name %></b></td><td><%= p.category %></td><td><%= money(p.price) %></td><td><%= p.stock %></td>
+<tr><td><b><%= p.name %></b></td><td><%= p.category %></td><td><%= money(p.price) %><% if p.stale_price? %><br><span class="muted" style="font-size:11px">سعر قديم</span><% elsif !p.price_set? %><br><span class="muted" style="font-size:11px">غير محدد</span><% end %></td><td><%= p.stock %></td>
 <td>
   <% p.barcodes.each do |b| %>
-    <span class="bc"><span class="bcn"><%= b.code %></span> <i><%= b.label.presence %> <%= money(b.sell_price) %><%= " ×#{b.units}" if b.units > 1 %></i>
+    <span class="bc"><span class="bcn"><%= b.code %></span> <i><%= b.label.presence %> <%= money(b.sell_price) %><%= " ×#{b.units}" if b.units > 1 %> · مخزون <%= b.stock.to_i %></i>
       <% if sup %><%= button_to "×", admin_product_barcode_path(p, b), method: :delete, title: "حذف الباركود", form: { style: "display:inline", onsubmit: "return confirm('حذف الباركود؟')" }, style: "border:0;background:none;color:#b3261e;cursor:pointer;font-size:15px;padding:0 2px" %><% end %></span>
   <% end %>
 </td>

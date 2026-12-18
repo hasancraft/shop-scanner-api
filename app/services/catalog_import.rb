@@ -56,7 +56,6 @@ class CatalogImport
           end
           seen[name] = true
           product.category = get.(:category) if get.(:category).present?
-          product.stock = num(get.(:stock)).to_i if get.(:stock).present?
           units = get.(:units).present? ? num(get.(:units)).to_i : 1
           price = get.(:price).present? ? num(get.(:price)) : nil
           product.price = price if price && (units <= 1 || product.new_record? && product.price.to_d.zero?)
@@ -69,6 +68,9 @@ class CatalogImport
             bc.price = price if price
             bc.label = get.(:label) if get.(:label).present?
             bc.units = [units, 1].max
+            # The file is one row per barcode with a stock column, so the count belongs
+            # on the variant row (CATALOGUE-SPEC 3.2 and 10).
+            bc.stock = num(get.(:stock)).to_i if get.(:stock).present?
             bc.save!
             res.barcodes_saved += 1
           end

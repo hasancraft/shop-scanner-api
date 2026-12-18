@@ -24,7 +24,8 @@ module Admin
           qty = [[i["qty"].to_i, 1].max, 9999].min
           sale.sale_items.build(product: p, barcode: b, name: p.name, label: b&.label, code: b&.code, qty: qty,
                                 units: b&.units || 1, unit_price: b ? b.sell_price : p.price)
-          p.update_columns(stock: [p.stock - qty * (b&.units || 1), 0].max)
+          # Stock is counted per variant, so a sale comes off the variant it was sold as.
+          b&.update_columns(stock: [b.stock.to_i - qty * (b.units || 1), 0].max)
         end
         sale.total = sale.sale_items.sum { |si| si.unit_price * si.qty }
         sale.paid = params[:paid].presence&.to_d
