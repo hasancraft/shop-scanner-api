@@ -6,8 +6,8 @@ worker does with a phone at a shelf, what a customer sees when a barcode is not 
 catalogue, and how the shop finds out what is missing. Storefront, cart and checkout are
 out of scope (section 10).
 
-Nothing here is client-facing copy. Section 2 separates what the owner decided from what
-is still open (section 9).
+Nothing here is client-facing copy. Section 2 lists what the owner decided; nothing is
+still open (section 9).
 
 ---
 
@@ -59,6 +59,19 @@ These came from him directly and are not open for redesign here.
 13. **The admin queue shows an image with each barcode that needs attending.** The
     customer app captures a frame of the item while the camera is already open for the
     barcode, and that frame travels with the miss.
+14. **One currency per store: EGP.** Every price is in it.
+15. **The missing-barcode queue is per store.**
+16. **Admin scanning accepts all three inputs**: the camera, a typed code, and a USB or
+    Bluetooth scanner.
+17. **A stale price is flagged at 90 days.**
+18. **`products.price` stays** as the fallback for a variant that has no price of its own.
+19. **A captured frame is deleted as soon as the barcode is entered**, and a frame still
+    unattached after 90 days is dropped.
+20. **One optional photo per product**, stored in the same bucket as the miss frames,
+    private, served through signed URLs.
+
+Items 14 to 20 were put to him as defaults in one message and he did not object to any of
+them, so they are recorded as decided rather than proposed.
 
 ---
 
@@ -114,8 +127,8 @@ Rules:
 
 ### 3.3 Currency
 
-Decided: a price always has a currency and a set date. Open: whether currency lives on the
-store or on each price (question 1). Recommended shape, one currency per store:
+Decided: a price always has a currency and a set date, and there is one currency per
+store: `EGP`.
 
 ```
 stores (new, or a config value per store)
@@ -124,10 +137,9 @@ stores (new, or a config value per store)
   currency_minor_units integer  2
 ```
 
-If the answer is per price, add `currency` to `products` and `barcodes` instead and show
-it beside every amount. Either way the front end formats `amount + currency`, and a price
-whose `price_set_at` is older than the warning threshold is flagged in the admin list
-(question 4).
+The front end formats `amount + currency`, and the admin shows the code beside every price
+field so nobody types a number into an ambiguous box. A price whose `price_set_at` is older
+than 90 days is flagged in the admin list (section 4.7).
 
 ### 3.4 Missing barcodes (the queue)
 
@@ -146,8 +158,25 @@ One row per `(store, code)`.
 | `resolved_at` | datetime | nullable. |
 | `image` | attachment | the latest frame sent with the miss, one per row (section 6.3). |
 
-Unique index on `(store, code)`. The row is never deleted by the shop's normal use; it
-moves to `entered` so the history of what people asked for survives.
+Unique index on `(store, code)`. The queue is per store, settled: the portfolio store and
+the shop keep separate lists in the shared database. The row is never deleted by the shop's
+normal use; it moves to `entered` so the history of what people asked for survives.
+
+### 3.5 Product photo
+
+Decided: one optional photo per product.
+
+| field | type | notes |
+|---|---|---|
+| `photo` | attachment | optional, one per product. |
+
+- Stored in the same bucket as the miss frames (section 8.1), private, served to the admin
+  and to the storefront through short-lived signed URLs.
+- The storefront uses it on the product page in place of the category icon, and falls back
+  to the icon when a product has none. The admin product form can set, replace or remove
+  it.
+- Seeding does not copy Open Food Facts images: they carry their own licence, and the
+  product photo is the shop's own.
 
 ---
 
@@ -189,7 +218,8 @@ edit rows       type name, pack, price -> save
               exit when the shelf is done
 ```
 
-- One screen, one input. Scanning is the default action, typing is the fallback (camera
+- One screen, one input. All three ways in are accepted: the camera, a typed code, and a
+  USB or Bluetooth scanner. Scanning is the default action; typing is the fallback (camera
   unavailable, damaged label, or a barcode the camera cannot read).
 - The scan screen keeps working after each resolve: the worker scans, fills, and scans
   again without navigating back by hand.
@@ -249,8 +279,8 @@ Both scan the same new code within seconds and both get an empty page. The uniqu
 ### 4.7 Stale prices
 
 - Every price write sets `price_set_at` to now, on both products and variants.
-- The product list and the variant rows show the date. A price older than the threshold
-  (question 4) gets a quiet marker, not a red error.
+- The product list and the variant rows show the date. A price older than 90 days gets a
+  quiet marker, not a red error.
 - The import path (`CatalogImport`) sets `price_set_at` on any row whose price it changes.
 
 ---
@@ -285,6 +315,11 @@ implied by the version.
 - Throttled per device and per IP, so one phone cannot flood it: a device records at most
   10 distinct misses an hour and an IP at most 30. Repeats of the same code inside that
   window update the existing row's count instead of adding traffic.
+- The throttle applies only to recording the miss, never to the scan itself. A customer who
+  hits the limit still gets a normal scan and a normal answer; the only thing that does not
+  happen is the queue row. Under heavy traffic the queue under-reports rather than the app
+  failing, which is the correct trade. A throttled call is answered `200` with
+  `recorded: false, throttled: true`, never with an error the app might surface.
 - Requests that do not come from the app's own origin are ignored.
 - A miss for a code that is in the catalogue records nothing and answers
   `recorded: false`, so a race between the lookup and the miss call cannot pollute the
@@ -326,7 +361,8 @@ per row.
 ### 6.3 The frame that travels with a miss
 
 Decided: the queue shows an image, and the customer's app supplies it from the camera that
-is already open. The mechanics below are the proposal, not his call.
+is already open. Retention is settled too (section 8.1). The mechanics below are the
+proposal, not his call.
 
 - Capture after the decode, not before: a frame is taken only once a code is known to be
   missing, so a normal successful scan never sends a photo.
@@ -368,7 +404,7 @@ The first fill does not have to be typed by hand.
 | `categories` (first tag) | `products.category` |
 | `quantity` | `barcodes.label` |
 | no price | `barcodes.price` null, falls back to `products.price` |
-| `image_url` | not stored yet (no image column in this schema) |
+| `image_url` | left empty: the product photo is the shop's own, and these images carry their own licence |
 
 A seeded row is a starting point, not a finished product: the price, pack description and
 stock are the shop's own facts and get filled on the shelf, and the stock is typed on the
@@ -405,7 +441,9 @@ Read-only stays read-only.
 Response shape for the miss endpoint: `{ "code": "622...", "count": 3, "recorded": true }`.
 A code that is actually in the catalogue returns `recorded: false` and does not create a
 row. A request whose image is too large or not a JPEG is answered `image_rejected: true`
-and the miss is still recorded without it.
+and the miss is still recorded without it. A throttled request answers
+`recorded: false, throttled: true` with status 200, so the app never treats the limit as a
+failure and the customer's scan is unaffected.
 
 ### 8.1 Where the frames are stored
 
@@ -416,9 +454,11 @@ and the miss is still recorded without it.
   frame: 100,000 missing codes at 50 KB is about 5 GB, which is the free tier.
 - The bucket stays private. The admin page gets short-lived signed URLs from Active
   Storage, so an image link cannot be passed around.
-- Retention follows open question 6. Proposal: the image is deleted as soon as the barcode
-  is entered, and a frame still unattached after 90 days is dropped, so the bucket only
-  ever holds current demand.
+- Product photos live in the same bucket, under their own prefix, with the same private
+  setting and signed URLs.
+- Retention is settled: a miss frame is deleted as soon as the barcode is entered, and a
+  frame still unattached after 90 days is dropped, so the bucket only ever holds current
+  demand. Product photos stay until the product is deleted or the photo is replaced.
 - Privacy: the frame is a photo of a shelf taken by a customer and may catch hands or
   people. Keeping one downscaled frame per missing code limits it, and capturing only
   after a miss is decoded keeps normal scans photo-free. Whether the shop discloses the
@@ -428,22 +468,10 @@ and the miss is still recorded without it.
 
 ## 9. Open questions
 
-1. **Currency**: one currency per store (`EGP`), or a currency on each price? Recommended:
-   per store, shown beside every amount.
-2. **Is the queue per store?** Assumed yes, matching `products.store`. Confirm, because
-   the portfolio store and the shop share one database.
-3. **Scanning input in the admin**: camera, typed code, USB/Bluetooth scanner, or all
-   three? Recommended: all three, with the scanner as a plain focused field.
-4. **Stale-price threshold**: how old is too old before the admin flags a price? 30 days,
-   90, or no flag at all.
-5. **Keep `products.price` at all?** It exists as the fallback for a variant with no
-   price. If every variant always has a price, it can go; if it stays, the admin form has
-   to explain what it is for.
-6. **How long a captured frame is kept**: deleted as soon as the barcode is entered, or
-   kept for a set period so the shop can look back at what people asked for? Proposal in
-   section 8.1.
-7. **Product photos**: the catalogue has no image column, so a product page shows a
-   category icon. Do we want one photo per product, and if so, stored where?
+None. Everything raised while writing this was settled: the twenty decisions in section 2,
+thirteen of them from him directly and the last seven put to him as defaults in one message
+and accepted without objection. Anything new that comes up while building it belongs
+here.
 
 ---
 
