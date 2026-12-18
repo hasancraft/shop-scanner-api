@@ -43,8 +43,12 @@ Rails.application.configure do
   # Don't log any deprecations.
   config.active_support.report_deprecations = false
 
-  # Replace the default in-process memory cache store with a durable alternative.
-  # config.cache_store = :mem_cache_store
+  # The miss-endpoint throttle counts in the cache, so it must not be a null store.
+  config.cache_store = :file_store, Rails.root.join("tmp/cache")
+
+  # Queue frames and product photos go to an S3-compatible bucket when one is configured
+  # (R2 or Supabase); local disk is only a stopgap and is lost on redeploy.
+  config.active_storage.service = ENV["S3_BUCKET"].present? ? :amazon : :local
 
   # Enable locale fallbacks for I18n (makes lookups for any locale fall back to
   # the I18n.default_locale when a translation cannot be found).
