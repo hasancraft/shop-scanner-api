@@ -1,0 +1,44 @@
+<% sup = current_admin.super? %>
+<div class="card">
+  <form method="get" class="row">
+    <input name="q" value="<%= params[:q] %>" placeholder="بحث بالاسم أو الباركود" style="flex:1;min-width:180px">
+    <button class="btn ghost">بحث</button>
+    <%= link_to "مسح باركود", admin_scan_path, class: "btn" %>
+    <%= link_to "المفقودة#{@missing_count.to_i.positive? ? " (#{@missing_count})" : ""}", admin_missing_path, class: "btn ghost" %>
+    <% if sup %><%= link_to "+ منتج جديد", new_admin_product_path, class: "btn ghost" %><% end %>
+  </form>
+</div>
+<% if sup %>
+<div class="card">
+  <h3 style="margin-top:0">+ إضافة باركود إلى منتج موجود</h3>
+  <%= form_with url: admin_new_barcode_index_path, scope: :barcode, class: "row" do |f| %>
+    <%= f.select :product_id, Product.in_store(current_store).order(:name).map { |p| [p.name, p.id] }, {}, style: "flex:2;min-width:180px" %>
+    <%= f.text_field :code, placeholder: "الباركود (6 إلى 14 رقماً)", inputmode: "numeric", pattern: "\\d{6,14}", required: true, class: "ltr", style: "flex:2;min-width:150px" %>
+    <%= f.text_field :label, placeholder: "الوصف (علبة)", style: "flex:1;min-width:100px" %>
+    <%= f.number_field :price, placeholder: "السعر", step: "0.01", min: 0, style: "flex:1;min-width:80px" %>
+    <%= f.number_field :units, value: 1, min: 1, title: "عدد الوحدات", style: "flex:.6;min-width:70px" %>
+    <%= f.submit "+ إضافة باركود", class: "btn" %>
+  <% end %>
+</div>
+<% end %>
+<div class="card" style="overflow-x:auto"><table>
+<tr><th>المنتج</th><th>القسم</th><th>السعر</th><th>المخزون</th><th>الباركودات</th><% if sup %><th></th><% end %></tr>
+<% @products.each do |p| %>
+<tr><td><b><%= p.name %></b></td><td><%= p.category %></td><td><%= money(p.price) %><% if p.stale_price? %><br><span class="muted" style="font-size:11px">سعر قديم</span><% elsif !p.price_set? %><br><span class="muted" style="font-size:11px">غير محدد</span><% end %></td><td><%= p.stock %></td>
+<td>
+  <% p.barcodes.each do |b| %>
+    <span class="bc"><span class="bcn"><%= b.code %></span> <i><%= b.label.presence %> <%= money(b.sell_price) %><%= " ×#{b.units}" if b.units > 1 %> · مخزون <%= b.stock.to_i %></i>
+      <% if sup %><%= button_to "×", admin_product_barcode_path(p, b), method: :delete, title: "حذف الباركود", form: { style: "display:inline", onsubmit: "return confirm('حذف الباركود؟')" }, style: "border:0;background:none;color:#b3261e;cursor:pointer;font-size:15px;padding:0 2px" %><% end %></span>
+  <% end %>
+</td>
+<% if sup %><td class="row"><%= link_to "تعديل", edit_admin_product_path(p), class: "btn ghost" %>
+<%= button_to "حذف", admin_product_path(p), method: :delete, class: "btn red", form: { onsubmit: "return confirm('حذف المنتج؟')" } %></td><% end %></tr>
+<% end %>
+</table>
+<div class="row" style="justify-content:space-between;align-items:center;margin-top:8px">
+  <span class="muted"><%= @total %> منتج · صفحة <%= @page %> من <%= @pages %></span>
+  <span class="row">
+    <% if @page > 1 %><%= link_to "السابق", admin_products_path(q: params[:q], page: @page - 1), class: "btn ghost" %><% end %>
+    <% if @page < @pages %><%= link_to "التالي", admin_products_path(q: params[:q], page: @page + 1), class: "btn ghost" %><% end %>
+  </span>
+</div></div>
