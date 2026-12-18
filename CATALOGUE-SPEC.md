@@ -69,6 +69,9 @@ These came from him directly and are not open for redesign here.
     unattached after 90 days is dropped.
 20. **One optional photo per product**, stored in the same bucket as the miss frames,
     private, served through signed URLs.
+21. **A product that already carries a real barcode is scanned, never generated.** Items
+    the shop makes or packs itself get a generated internal EAN-13 from the 20 to 29 range,
+    in a fixed block per store, taken from a counter, with a computed check digit.
 
 Items 14 to 20 were put to him as defaults in one message and he did not object to any of
 them, so they are recorded as decided rather than proposed.
@@ -178,6 +181,43 @@ Decided: one optional photo per product.
 - Seeding does not copy Open Food Facts images: they carry their own licence, and the
   product photo is the shop's own.
 
+### 3.6 Codes for items created in the shop
+
+The rule above all of this: **a product that already carries a real barcode is scanned,
+never generated.** Generation exists only for what the shop makes or packs itself and that
+has no barcode of its own.
+
+- EAN-13 codes beginning with 2, the 20 to 29 prefix range, are reserved by GS1 for
+  internal use and are never issued to a real product. A generated code therefore cannot
+  clash with one the shop will later scan off a real pack.
+- Allocation is deterministic, not random: a fixed block per store, then a counter, then a
+  computed EAN-13 check digit, with the unique index on `barcodes.code` as the final guard.
+- Shape: `20`, a three-digit store block (`001` for `alaila`, `002` for `demo`), a
+  seven-digit counter starting at `0000001`, then the check digit over the first twelve
+  digits. The first code `alaila` issues is `2000100000014`: `200010000001` with a check
+  digit of 4.
+- Each store gets its own block, so two stores can never allocate the same code even
+  though they share one database.
+- A skipped number is fine and is never reused. Reusing one would point an old printed
+  label at a different product. A deleted product's internal code stays retired.
+- The counter is a row per store, read and incremented inside the same transaction that
+  saves the variant, so two workers generating at the same moment cannot get the same
+  number. If the unique index still catches a collision, the save retries once with the
+  next number and then fails loudly rather than guessing.
+
+Two consequences, both accepted:
+
+- The printed label is a normal EAN-13. Any scanner reads it, including the shop's own
+  phone and the customer's app, so an in-store item behaves like any other product at the
+  till and in the storefront.
+- It is only meaningful inside that shop. Another shop scanning it gets nothing, and a
+  code that has to travel between retailers needs a GS1 membership. For something packed
+  in the back room, that is the correct trade.
+
+Label printing: reuse the app's existing EAN-13 SVG renderer, printed no smaller than
+37 x 26 mm with a quiet zone on both sides, which is what makes a cheap scanner read it
+first time.
+
 ---
 
 ## 4. Admin flow: the worker at the shelf
@@ -245,6 +285,10 @@ Resolve `code` against `barcodes` for the current store.
   common case is one tap away.
 - Saving creates the product and its first variant in one transaction. Stock is typed on
   the variant row; the product form has no stock field of its own.
+- When the item has no barcode of its own (packed or made in the shop), the form offers
+  "generate a code": it fills the field with the next internal code for the store and
+  offers the label for printing (section 3.6). Scanning a real barcode always takes
+  precedence; nothing generated ever overwrites a code that was scanned.
 
 ### 4.5 Add-variation mode
 
@@ -468,9 +512,9 @@ failure and the customer's scan is unaffected.
 
 ## 9. Open questions
 
-None. Everything raised while writing this was settled: the twenty decisions in section 2,
-thirteen of them from him directly and the last seven put to him as defaults in one message
-and accepted without objection. Anything new that comes up while building it belongs
+None. Everything raised while writing this was settled: the twenty-one decisions in
+section 2, fourteen of them from him directly and the last seven put to him as defaults in
+one message and accepted without objection. Anything new that comes up while building it belongs
 here.
 
 ---
