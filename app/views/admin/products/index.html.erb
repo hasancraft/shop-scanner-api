@@ -34,4 +34,11 @@
 <% if sup %><td class="row"><%= link_to "تعديل", edit_admin_product_path(p), class: "btn ghost" %>
 <%= button_to "حذف", admin_product_path(p), method: :delete, class: "btn red", form: { onsubmit: "return confirm('حذف المنتج؟')" } %></td><% end %></tr>
 <% end %>
-</table><p><%= @products.size %> منتج</p></div>
+</table>
+<div class="row" style="justify-content:space-between;align-items:center;margin-top:8px">
+  <span class="muted"><%= @total %> منتج · صفحة <%= @page %> من <%= @pages %></span>
+  <span class="row">
+    <% if @page > 1 %><%= link_to "السابق", admin_products_path(q: params[:q], page: @page - 1), class: "btn ghost" %><% end %>
+    <% if @page < @pages %><%= link_to "التالي", admin_products_path(q: params[:q], page: @page + 1), class: "btn ghost" %><% end %>
+  </span>
+</div></div>
