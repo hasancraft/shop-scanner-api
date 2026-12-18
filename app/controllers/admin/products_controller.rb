@@ -3,8 +3,16 @@ module Admin
     before_action :require_super, except: :index
     before_action :set_product, only: %i[edit update destroy]
 
+    PER_PAGE = 50
+
     def index
-      @products = Product.in_store(current_store).includes(:barcodes).search(params[:q]).order(:id)
+      scope = Product.in_store(current_store).search(params[:q])
+      @total = scope.count
+      @page = [params[:page].to_i, 1].max
+      @pages = [(@total.to_f / PER_PAGE).ceil, 1].max
+      @page = @pages if @page > @pages
+      @products = scope.select(:id, :name, :category, :price, :price_set_at, :store)
+        .includes(:barcodes).order(:id).limit(PER_PAGE).offset((@page - 1) * PER_PAGE)
       @missing_count = MissingBarcode.in_store(current_store).open_rows.count
     end
 
@@ -79,4 +87,4 @@ module Admin
       nil
     end
   end
-end
+    end
