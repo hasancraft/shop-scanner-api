@@ -51,6 +51,14 @@ These came from him directly and are not open for redesign here.
    visible rather than silently wrong.
 10. **Two staff scanning the same unknown barcode at the same moment**: the second lands
     on the product the first created, not a second empty page.
+11. **Stock is counted per variant, not per product.** His words: the stock count varies.
+    A box of six and a single piece are counted separately.
+12. **The customer app tells the backend when a barcode is missing**, while the customer
+    still sees an ordinary message. The endpoint is public, throttled per device and per
+    IP, so one phone cannot flood it.
+13. **The admin queue shows an image with each barcode that needs attending.** The
+    customer app captures a frame of the item while the camera is already open for the
+    barcode, and that frame travels with the miss.
 
 ---
 
@@ -67,7 +75,7 @@ The thing on the shelf, one row per product per store.
 | `category` | string | Arabic category label, as today. |
 | `price` | decimal(10,2) | default price for the product when a variant has none. |
 | `price_set_at` | datetime | **new.** when `price` was last changed. |
-| `stock` | integer | per product, see open question 5. |
+| `stock` | integer | **stops being the source of truth.** Availability on the storefront is the sum of the variant stocks (section 3.2). Keep the column as a counter cache or drop it; the admin form stops asking for it. |
 | `store` | string | `alaila` / `demo`. |
 
 ### 3.2 Variant
@@ -85,6 +93,7 @@ those fields rather than adding a parallel model.
 | `units` | integer | how many sellable pieces the pack holds. Default 1. |
 | `price` | decimal(10,2) | price when sold under this barcode. Falls back to `product.price` when null. |
 | `price_set_at` | datetime | **new.** when this variant's price was last changed. |
+| `stock` | integer | **new.** the count for this pack size, default 0. The shelf count lives here, not on the product. |
 
 Rules:
 
@@ -94,6 +103,14 @@ Rules:
 - A variant is never renamed by typing a new name; it is re-specified by changing `label`,
   `units` or `price`.
 - Deleting a product deletes its variants. Deleting a variant never deletes the product.
+- Stock per variant: a box of six and a single piece are counted separately, which is what
+  the shelf actually looks like. The product page shows the sum so the storefront can say
+  "available" without adding up variants in the browser.
+- Migration for the data that exists today: add `barcodes.stock` defaulting to 0, then move
+  each product's current `stock` onto its variants. One variant takes the whole count;
+  when there are several, the first by id takes it, so the totals the shop already sees do
+  not change. Any product with no variant at all is listed in the migration report rather
+  than silently losing its count.
 
 ### 3.3 Currency
 
@@ -110,7 +127,7 @@ stores (new, or a config value per store)
 If the answer is per price, add `currency` to `products` and `barcodes` instead and show
 it beside every amount. Either way the front end formats `amount + currency`, and a price
 whose `price_set_at` is older than the warning threshold is flagged in the admin list
-(question 6).
+(question 4).
 
 ### 3.4 Missing barcodes (the queue)
 
@@ -127,6 +144,7 @@ One row per `(store, code)`.
 | `status` | string | `open`, `entered`, `ignored`. |
 | `resolved_barcode_id` | integer | nullable, set when entered. |
 | `resolved_at` | datetime | nullable. |
+| `image` | attachment | the latest frame sent with the miss, one per row (section 6.3). |
 
 Unique index on `(store, code)`. The row is never deleted by the shop's normal use; it
 moves to `entered` so the history of what people asked for survives.
@@ -183,8 +201,9 @@ edit rows       type name, pack, price -> save
 Resolve `code` against `barcodes` for the current store.
 
 - Hit: go to that product's page. Header shows the product name and category. Below it,
-  one row per variant: pack description, barcode, price, currency, price set date, stock
-  handling as in question 5. Every row is editable in place and a row can be removed.
+  one row per variant: pack description, barcode, price, currency, price set date, and
+  that variant's stock. Every row is editable in place and a row can be removed. The
+  product header shows the sum of the variant counts and does not offer a stock field.
 - The scanned variant is highlighted in the list, so the worker sees which one he just
   touched.
 - The product name field is the only name in the form. Variants have no name field.
@@ -194,7 +213,8 @@ Resolve `code` against `barcodes` for the current store.
 - No hit: open the product form with `barcodes[0][code]` filled in and nothing else.
   Cursor in the name field. Pack description defaults to `قطعة` with `units = 1` so the
   common case is one tap away.
-- Saving creates the product and its first variant in one transaction.
+- Saving creates the product and its first variant in one transaction. Stock is typed on
+  the variant row; the product form has no stock field of its own.
 
 ### 4.5 Add-variation mode
 
@@ -202,7 +222,9 @@ Resolve `code` against `barcodes` for the current store.
   page with `add_variation=1` rather than back to the product list.
 - In that mode the page shows a "scan the next barcode" field, focused, and a note saying
   the next scan will be added to this product. Scanning a code posts it straight to
-  `POST /admin/products/:id/barcodes` and the row appears in the list.
+  `POST /admin/products/:id/barcodes` and the row appears in the list. The appended row
+  carries its own pack description, price and stock, so a sibling barcode becomes a
+  complete variant in one step.
 - If the next code is already known and belongs to a different product, the mode stops and
   offers to open that product instead. It must never steal a barcode.
 - If the next code is already a variant of the same product, the page says so and does not
@@ -228,7 +250,7 @@ Both scan the same new code within seconds and both get an empty page. The uniqu
 
 - Every price write sets `price_set_at` to now, on both products and variants.
 - The product list and the variant rows show the date. A price older than the threshold
-  (question 6) gets a quiet marker, not a red error.
+  (question 4) gets a quiet marker, not a red error.
 - The import path (`CatalogImport`) sets `price_set_at` on any row whose price it changes.
 
 ---
@@ -238,8 +260,10 @@ Both scan the same new code within seconds and both get an empty page. The uniqu
 ### 5.1 Known barcode
 
 `GET /api/v2/barcodes/:code` already returns the product with its variants
-(`code`, `price`, `label`, `units`). The storefront shows the product page, highlights the
-variant that was scanned, and lists the other pack sizes with their prices.
+(`code`, `price`, `label`, `units`). It gains each variant's `stock`, and the product's
+`stock` becomes the sum of them. The storefront shows the product page, highlights the
+variant that was scanned, and lists the other pack sizes with their prices and whether
+that pack is in stock.
 
 ### 5.2 Unknown barcode
 
@@ -254,20 +278,19 @@ shop has been told the item is missing. No exclamation, no red, no "خطأ".
 
 ### 5.3 Recording the miss
 
-The customer's scan is what fills the queue. Who is allowed to write that record is open
-(question 2). The two workable shapes:
+Settled: the customer app calls the backend when a barcode is missing, and the customer
+still sees an ordinary message. `POST /api/v2/barcodes/:code/misses`, with the store
+implied by the version.
 
-- **A. Public write endpoint.** `POST /api/v2/barcodes/:code/misses` with the store
-  implied by the version. Cheap and it captures real traffic, but it is an unauthenticated
-  write, so it needs per-code aggregation (the queue is already one row per code),
-  a per-IP throttle, and it should ignore requests that do not come from the app's own
-  origin.
-- **B. Admin-only.** The miss is recorded only when the shop's own phone scans it. No spam
-  surface, but it only learns what staff happen to scan.
-
-Recommended: A with the throttle, because the whole point is learning from customer
-traffic, and the queue's one-row-per-code shape already limits the damage of repeated
-scans.
+- Throttled per device and per IP, so one phone cannot flood it: a device records at most
+  10 distinct misses an hour and an IP at most 30. Repeats of the same code inside that
+  window update the existing row's count instead of adding traffic.
+- Requests that do not come from the app's own origin are ignored.
+- A miss for a code that is in the catalogue records nothing and answers
+  `recorded: false`, so a race between the lookup and the miss call cannot pollute the
+  queue.
+- The frame captured with the miss rides along in the same request (section 6.3). A miss
+  with no frame, or with a frame that fails to upload, is still recorded.
 
 ---
 
@@ -286,13 +309,34 @@ scans.
   list by itself; nobody clears it by hand.
 - A super user can mark a row `ignored` (discontinued item, damaged label, a code the shop
   will never stock). Ignored rows stay out of the open list and keep their history.
+- Each row carries the frame the customer's app sent with the miss (section 6.3), so the
+  owner can see the item instead of guessing from a number. A newer frame for the same
+  code replaces the older one; a row keeps one image, not a history of them.
 - The queue never creates products on its own. It is a list of what to enter next.
 
 ### 6.2 Screen
 
-`GET /admin/missing`, one table, tap a row to go straight into the product form with that
-code prefilled, which is the same state as an unknown scan (section 4.4). That makes
-"enter what customers asked for" a single tap per row.
+`GET /admin/missing`, one table, sorted by demand. Each row shows a thumbnail of the
+captured frame big enough to recognise the pack, the code, the count, and the first-seen
+and last-seen dates. Tapping a row opens the product form with that code prefilled and the
+frame beside it, so the worker can match the item in his hand. That is the same state as
+an unknown scan (section 4.4), which makes "enter what customers asked for" a single tap
+per row.
+
+### 6.3 The frame that travels with a miss
+
+Decided: the queue shows an image, and the customer's app supplies it from the camera that
+is already open. The mechanics below are the proposal, not his call.
+
+- Capture after the decode, not before: a frame is taken only once a code is known to be
+  missing, so a normal successful scan never sends a photo.
+- Downscale on the device before upload, 800 px on the long edge, JPEG around quality 70.
+  That lands near 40 to 60 KB instead of a 3 MB camera frame, so the customer pays almost
+  nothing for it.
+- One request, `multipart/form-data`, the code in the path and the frame in an `image`
+  part. No second round trip, no orphan uploads.
+- The server keeps it as a Rails Active Storage attachment on the `missing_barcodes` row.
+  One image per row, replaced by a newer scan.
 
 ---
 
@@ -327,7 +371,8 @@ The first fill does not have to be typed by hand.
 | `image_url` | not stored yet (no image column in this schema) |
 
 A seeded row is a starting point, not a finished product: the price, pack description and
-stock are the shop's own facts and get filled on the shelf.
+stock are the shop's own facts and get filled on the shelf, and the stock is typed on the
+variant, not the product (section 3.2).
 
 ### 7.3 UPCitemdb
 
@@ -352,14 +397,32 @@ Read-only stays read-only.
 | method | path | change |
 |---|---|---|
 | `GET` | `/api/v2/barcodes/:code` | unchanged; returns `not_found` today, keeps doing so |
-| `POST` | `/api/v2/barcodes/:code/misses` | **new**, if question 2 lands on A. Throttled, idempotent per code. |
+| `POST` | `/api/v2/barcodes/:code/misses` | **new**, settled. Public, throttled per device and per IP, idempotent per code, optional `image` part. |
 | `GET` | `/admin/scan`, `/admin/scan/:code` | **new**, login required |
 | `GET` | `/admin/missing` | **new**, login required |
 | `POST` | `/admin/missing/:id/ignore` | **new**, super user only |
 
 Response shape for the miss endpoint: `{ "code": "622...", "count": 3, "recorded": true }`.
 A code that is actually in the catalogue returns `recorded: false` and does not create a
-row, so a race between the front end's lookup and the miss call cannot pollute the queue.
+row. A request whose image is too large or not a JPEG is answered `image_rejected: true`
+and the miss is still recorded without it.
+
+### 8.1 Where the frames are stored
+
+- Render's disk is ephemeral, so not there. An S3-compatible bucket, with Cloudflare R2 as
+  the free option that fits: 10 GB and no egress charge. Active Storage's S3 service points
+  at it. Supabase Storage works the same way if the shop already has a project.
+- Storage grows with distinct missing codes, not with scans, because a row holds one
+  frame: 100,000 missing codes at 50 KB is about 5 GB, which is the free tier.
+- The bucket stays private. The admin page gets short-lived signed URLs from Active
+  Storage, so an image link cannot be passed around.
+- Retention follows open question 6. Proposal: the image is deleted as soon as the barcode
+  is entered, and a frame still unattached after 90 days is dropped, so the bucket only
+  ever holds current demand.
+- Privacy: the frame is a photo of a shelf taken by a customer and may catch hands or
+  people. Keeping one downscaled frame per missing code limits it, and capturing only
+  after a miss is decoded keeps normal scans photo-free. Whether the shop discloses the
+  capture in its own terms is the shop's call, not something this app decides.
 
 ---
 
@@ -367,21 +430,20 @@ row, so a race between the front end's lookup and the miss call cannot pollute t
 
 1. **Currency**: one currency per store (`EGP`), or a currency on each price? Recommended:
    per store, shown beside every amount.
-2. **Who may record a customer miss**: public throttled endpoint (A), or admin-only (B)?
-   Recommended: A.
-3. **Is the queue per store?** Assumed yes, matching `products.store`. Confirm, because
+2. **Is the queue per store?** Assumed yes, matching `products.store`. Confirm, because
    the portfolio store and the shop share one database.
-4. **Scanning input in the admin**: camera, typed code, USB/Bluetooth scanner, or all
+3. **Scanning input in the admin**: camera, typed code, USB/Bluetooth scanner, or all
    three? Recommended: all three, with the scanner as a plain focused field.
-5. **Is stock per product or per variant?** Today it is per product. A box of six and a
-   single piece may not share a stock count.
-6. **Stale-price threshold**: how old is too old before the admin flags a price? 30 days,
+4. **Stale-price threshold**: how old is too old before the admin flags a price? 30 days,
    90, or no flag at all.
-7. **Keep `products.price` at all?** It exists as the fallback for a variant with no
+5. **Keep `products.price` at all?** It exists as the fallback for a variant with no
    price. If every variant always has a price, it can go; if it stays, the admin form has
    to explain what it is for.
-8. **Images**: the schema has no image column, so a scanned product shows a category icon.
-   Do we want one photo per product, and if so, stored where?
+6. **How long a captured frame is kept**: deleted as soon as the barcode is entered, or
+   kept for a set period so the shop can look back at what people asked for? Proposal in
+   section 8.1.
+7. **Product photos**: the catalogue has no image column, so a product page shows a
+   category icon. Do we want one photo per product, and if so, stored where?
 
 ---
 
@@ -389,4 +451,7 @@ row, so a race between the front end's lookup and the miss call cannot pollute t
 
 Storefront layout, search ranking, cart, checkout, delivery, the sell screen and receipts,
 sales reporting, admin user management, and the import file format. Those exist and are
-unchanged by this spec, except that `CatalogImport` gains `price_set_at` (section 4.7).
+unchanged by this spec, except two things. `CatalogImport` gains `price_set_at` (section
+4.7), and it writes stock onto the variant row instead of the product: its file already
+carries one row per barcode with a stock column, so per-variant stock fits the import
+better than the current behaviour did.
