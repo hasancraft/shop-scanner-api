@@ -13,12 +13,29 @@ module Api
     MAX_IMAGE_BYTES = 400.kilobytes
     IMAGE_TYPES = %w[image/jpeg image/jpg].freeze
 
+    # Page size for callers that ask for paging. A caller that sends no limit still gets
+    # the whole list, which is what the current storefront does.
+    DEFAULT_LIMIT = 60
+    MAX_LIMIT = 500
+
     # v1 (portfolio demo store) and v2 (customer store) share the code; the route picks the store.
     def index
-      scope = Product.in_store(store).includes(:barcodes).order(:id)
-      scope = scope.where(category: params[:cat]) if params[:cat].present? && params[:cat] != "الكل"
-      scope = scope.search(params[:q]) if params[:q].present?
-      render json: scope.map { |p| v2? ? p.as_api_v2 : p.as_api }
+      base = Product.in_store(store)
+      base = base.where(category: params[:cat]) if params[:cat].present? && params[:cat] != "الكل"
+      base = base.search(params[:q]) if params[:q].present?
+      total = base.count
+
+      limit = params[:limit].to_i
+      limit = DEFAULT_LIMIT if params[:limit].present? && limit <= 0
+      limit = MAX_LIMIT if limit > MAX_LIMIT
+      page = [params[:page].to_i, 1].max
+      rows = base.select(:id, :name, :category, :price, :store).includes(:barcodes).order(:id)
+      rows = rows.limit(limit).offset((page - 1) * limit) if limit.positive?
+
+      response.set_header("X-Total-Count", total.to_s)
+      response.set_header("X-Page", page.to_s)
+      response.set_header("X-Per-Page", (limit.positive? ? limit : total).to_s)
+      render json: rows.map { |p| v2? ? p.as_api_v2 : p.as_api }
     end
 
     def show
