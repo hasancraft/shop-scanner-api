@@ -22,4 +22,4 @@
 <span><%= current_admin.label %> <span class="pill"><%= current_admin.super? ? "مدير عام" : "مشرف" %></span></span>
 <%= button_to "خروج", admin_logout_path, method: :delete, class: "lk", form: { style: "display:inline" } %>
 </header>
-<main><% if notice %><div class="notice"><%= notice %></div><% end %><% if alert %><div class="err"><%= alert %></div><% end %><%= yield %></main></body></html>
+<main><% if notice %><div class="notice"><%= notice %></div><% end %><% if alert %><div class="err"><%= alert %></div><% end %><%= yield %></main><footer class="muted" style="max-width:1100px;margin:28px auto 40px;padding:0 16px;text-align:center">بيانات بعض المنتجات مصدرها <a href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a>، متاحة تحت رخصة ODbL.</footer></body></html>
