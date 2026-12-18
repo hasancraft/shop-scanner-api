@@ -1,0 +1,36 @@
+<div class="card">
+  <h2 style="margin-top:0">باركودات مفقودة <span class="pill"><%= @missing_count %></span></h2>
+  <p class="muted">باركودات سجّلها التطبيق لأنها غير موجودة في المتجر، مرتبة حسب عدد الطلبات. اضغط "إدخال" لفتح صفحة منتج جديدة بالكود جاهزاً، أو "تجاهل" لباركود لن يُباع.</p>
+  <%= link_to "مسح باركود", admin_scan_path, class: "btn ghost" %>
+</div>
+<div class="card" style="overflow-x:auto">
+<% if @rows.empty? %>
+  <p class="muted">لا توجد باركودات مفقودة الآن.</p>
+<% else %>
+<table>
+  <tr><th>الصورة</th><th>الباركود</th><th>الطلب</th><th>أول ظهور</th><th>آخر ظهور</th><th></th></tr>
+  <% @rows.each do |r| %>
+    <tr>
+      <td>
+        <% if r.image.attached? %>
+          <%= image_tag rails_blob_path(r.image, only_path: true), alt: "", style: "width:64px;height:64px;object-fit:cover;border-radius:8px" %>
+        <% else %>
+          <span class="muted">—</span>
+        <% end %>
+      </td>
+      <td class="ltr"><b><%= r.code %></b></td>
+      <td><%= r.scan_count %> <span class="muted" style="font-size:12px">(<%= r.demand_label %>)</span></td>
+      <td class="muted" style="font-size:13px"><%= r.first_seen_at&.strftime("%Y-%m-%d %H:%M") %></td>
+      <td class="muted" style="font-size:13px"><%= r.last_seen_at&.strftime("%Y-%m-%d %H:%M") %></td>
+      <td class="row">
+        <%= link_to "إدخال", admin_scan_code_path(r.code), class: "btn ghost" %>
+        <% if current_admin.super? %>
+          <%= button_to "تجاهل", admin_ignore_missing_path(r), method: :post, class: "btn red",
+                form: { style: "display:inline", onsubmit: "return confirm('تجاهل الباركود؟')" } %>
+        <% end %>
+      </td>
+    </tr>
+  <% end %>
+</table>
+<% end %>
+</div>

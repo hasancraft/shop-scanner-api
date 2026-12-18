@@ -1,0 +1,40 @@
+<div class="card">
+  <h2 style="margin-top:0">مسح الباركود</h2>
+  <p class="muted">امسح بالكاميرا، أو اكتب الباركود، أو استخدم قارئ USB/Bluetooth ثم Enter. الباركود الموجود يفتح صفحة منتجه، والجديد يفتح صفحة فارغة لإدخاله.</p>
+  <%= form_with url: admin_scan_path, method: :get, class: "row" do %>
+    <input name="code" id="scan_code" placeholder="الباركود" inputmode="numeric" autocomplete="off" autofocus class="ltr" style="flex:2;min-width:200px">
+    <button class="btn">فتح</button>
+  <% end %>
+  <div class="row" style="margin-top:10px">
+    <button type="button" class="btn ghost" id="cam">مسح بالكاميرا</button>
+    <%= link_to "الباركودات المفقودة#{@missing_count.to_i.positive? ? " (#{@missing_count})" : ""}", admin_missing_path, class: "btn ghost" %>
+    <%= link_to "+ منتج بدون باركود", new_admin_product_path, class: "btn ghost" %>
+  </div>
+  <video id="v" playsinline muted style="display:none;width:100%;max-width:420px;margin-top:10px;border-radius:12px;background:#000"></video>
+  <div id="cmsg" class="muted" style="margin-top:6px"></div>
+</div>
+<script>
+(function(){
+  var btn=document.getElementById('cam'), v=document.getElementById('v'), msg=document.getElementById('cmsg'), stream=null;
+  function stop(){ if(stream){ stream.getTracks().forEach(function(t){t.stop()}); stream=null; } v.style.display='none'; }
+  if(!('BarcodeDetector' in window) || !navigator.mediaDevices){ btn.style.display='none'; return; }
+  btn.onclick=function(){
+    if(stream){ stop(); msg.textContent=''; return; }
+    navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}}}).then(function(s){
+      stream=s; v.srcObject=s; v.style.display='block'; return v.play();
+    }).then(function(){
+      var d=new BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e','code_128']});
+      msg.textContent='وجّه الكاميرا نحو الباركود';
+      var tick=function(){
+        if(!stream) return;
+        d.detect(v).then(function(codes){
+          if(codes && codes.length){ stop(); location.href='<%= admin_scan_path %>/'+encodeURIComponent(codes[0].rawValue); return; }
+          setTimeout(tick,250);
+        }).catch(function(){ setTimeout(tick,400); });
+      };
+      tick();
+    }).catch(function(){ msg.textContent='تعذر تشغيل الكاميرا. استخدم الكتابة أو قارئ USB.'; });
+  };
+  window.addEventListener('pagehide',stop);
+})();
+</script>
